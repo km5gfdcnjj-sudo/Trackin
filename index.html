@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Привычки">
+<title>Трекер привычек</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#000;color:#fff;font-family:-apple-system,Helvetica,Arial,sans-serif;padding:env(safe-area-inset-top) 12px 40px}
+h1{font-style:italic;text-align:center;font-size:22px;margin:16px 0}
+.row{display:flex;gap:8px;margin-bottom:12px}
+select,input,button{background:#1c1c1e;color:#fff;border:1px solid #444;border-radius:10px;padding:10px;font-size:16px}
+button.main{background:#2e7d32;border:none}
+.card{background:#111;border:1px solid #333;border-radius:14px;padding:12px;margin-bottom:14px}
+.habit{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #222}
+.habit:last-child{border:none}
+.habit .name{flex:1;font-size:17px}
+.box{width:34px;height:34px;border:2px solid #6aa84f;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:20px}
+.box.on{background:#6aa84f;color:#000}
+.bar{height:8px;background:#222;border-radius:4px;overflow:hidden;margin-top:6px}
+.bar div{height:100%;background:#6aa84f}
+.pct{width:52px;text-align:right;color:#aaa}
+.days{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px}
+.day{min-width:44px;text-align:center;padding:8px 0;border:1px solid #444;border-radius:10px}
+.day.sel{background:#2e7d32;border-color:#2e7d32}
+.day small{display:block;color:#aaa;font-size:11px}
+#chart{width:100%;height:180px}
+#tip{color:#aaa;text-align:center;min-height:20px;font-size:14px}
+.edit{display:flex;gap:6px;margin-bottom:8px}
+.edit input{flex:1;min-width:0}
+.edit input.n{flex:0 0 60px}
+.del{background:#7f1d1d;border:none}
+</style>
+</head>
+<body>
+<h1>ТРЕКЕР ПРИВЫЧЕК</h1>
+<div class="row">
+  <select id="year"></select>
+  <select id="month" style="flex:1"></select>
+  <button id="editBtn">Привычки</button>
+</div>
+
+<div class="card">
+  <div style="margin-bottom:6px">Месячный прогресс</div>
+  <svg id="chart"></svg>
+  <div id="tip">Нажми на точку графика</div>
+</div>
+
+<div class="card">
+  <div class="days" id="days"></div>
+  <div id="habits"></div>
+</div>
+
+<div class="card">
+  <div style="margin-bottom:8px">Топ-5 привычек месяца</div>
+  <div id="top"></div>
+</div>
+
+<div class="card" id="editor" style="display:none">
+  <div style="margin-bottom:8px">Мои привычки: название и цель в днях</div>
+  <div id="editList"></div>
+  <button id="addBtn">+ Добавить привычку</button>
+  <button class="main" id="saveBtn">Сохранить</button>
+</div>
+
+<script>
+var MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+var WD=['вс','пн','вт','ср','чт','пт','сб'];
+var KEY='habit-tracker-v1';
+var now=new Date();
+var state=load();
+var view={y:now.getFullYear(),m:now.getMonth(),d:now.getDate()};
+
+function load(){
+  try{var s=JSON.parse(localStorage.getItem(KEY));if(s&&s.habits)return s}catch(e){}
+  return {habits:[
+    {id:1,name:'Принимать холодный душ',goal:31},
+    {id:2,name:'100 отжиманий',goal:31},
+    {id:3,name:'100 пресса',goal:31},
+    {id:4,name:'Просыпаться в 07:00',goal:21},
+    {id:5,name:'1 час без телефона',goal:31},
+    {id:6,name:'Заработать 100$',goal:31}
+  ],checks:{},next:7};
+}
+function save(){localStorage.setItem(KEY,JSON.stringify(state))}
+function mk(){return view.y+'-'+view.m}
+function dim(){return new Date(view.y,view.m+1,0).getDate()}
+function isOn(id,d){var c=state.checks[mk()];return !!(c&&c[id]&&c[id][d])}
+function toggle(id,d){
+  var k=mk();state.checks[k]=state.checks[k]||{};state.checks[k][id]=state.checks[k][id]||{};
+  state.checks[k][id][d]=!state.checks[k][id][d];save();render();
+}
+function dayPct(d){
+  var n=state.habits.length;if(!n)return 0;var c=0;
+  state.habits.forEach(function(h){if(isOn(h.id,d))c++});
+  return Math.round(c/n*100);
+}
+function habitDone(id){var c=0;for(var d=1;d<=dim();d++)if(isOn(id,d))c++;return c}
+
+function initSelects(){
+  var y=document.getElementById('year'),m=document.getElementById('month');
+  for(var i=now.getFullYear()-2;i<=now.getFullYear()+3;i++){y.innerHTML+='<option>'+i+'</option>'}
+  MONTHS.forEach(function(n,i){m.innerHTML+='<option value="'+i+'">'+n+'</option>'});
+  y.value=view.y;m.value=view.m;
+  y.onchange=function(){view.y=+y.value;fixDay();render()};
+  m.onchange=function(){view.m=+m.value;fixDay();render()};
+}
+function fixDay(){if(view.d>dim())view.d=dim()}
+
+function renderDays(){
+  var box=document.getElementById('days');box.innerHTML='';
+  for(var d=1;d<=dim();d++){
+    var el=document.createElement('div');
+    el.className='day'+(d===view.d?' sel':'');
+    el.innerHTML='<small>'+WD[new Date(view.y,view.m,d).getDay()]+'</small>'+d;
+    (function(dd){el.onclick=function(){view.d=dd;render()}})(d);
+    box.appendChild(el);
+  }
+  var s=box.querySelector('.sel');if(s)box.scrollLeft=s.offsetLeft-120;
+}
+
+function renderHabits(){
+  var box=document.getElementById('habits');box.innerHTML='';
+  state.habits.forEach(function(h){
+    var done=habitDone(h.id),p=h.goal?Math.min(100,Math.round(done/h.goal*100)):0;
+    var el=document.createElement('div');el.className='habit';
+    el.innerHTML='<div class="name">'+esc(h.name)+'<div class="bar"><div style="width:'+p+'%"></div></div><small style="color:#888">'+done+' из '+h.goal+'</small></div><div class="pct">'+p+'%</div><div class="box'+(isOn(h.id,view.d)?' on':'')+'">'+(isOn(h.id,view.d)?'✓':'')+'</div>';
+    el.querySelector('.box').onclick=function(){toggle(h.id,view.d)};
+    box.appendChild(el);
+  });
+  if(!state.habits.length)box.innerHTML='<div style="color:#888">Нет привычек. Нажми «Привычки» и добавь.</div>';
+}
+
+function renderTop(){
+  var arr=state.habits.map(function(h){return {n:h.name,p:h.goal?Math.round(habitDone(h.id)/h.goal*100):0}});
+  arr.sort(function(a,b){return b.p-a.p});
+  var box=document.getElementById('top');box.innerHTML='';
+  arr.slice(0,5).forEach(function(a,i){
+    box.innerHTML+='<div class="habit"><div class="name">'+(i+1)+'. '+esc(a.n)+'</div><div class="pct">'+a.p+'%</div></div>';
+  });
+}
+
+function renderChart(){
+  var svg=document.getElementById('chart'),W=340,H=180,L=34,B=20,T=8,R=8,n=dim();
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  var x=function(d){return L+(d-1)*(W-L-R)/Math.max(1,n-1)};
+  var y=function(p){return T+(100-p)*(H-T-B)/100};
+  var s='';
+  [0,25,50,75,100].forEach(function(g){
+    s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(g)+'" y2="'+y(g)+'" stroke="#333"/>';
+    s+='<text x="2" y="'+(y(g)+4)+'" fill="#888" font-size="10">'+g+'%</text>';
+  });
+  var pts=[],area='';
+  for(var d=1;d<=n;d++){pts.push(x(d)+','+y(dayPct(d)))}
+  area=L+','+y(0)+' '+pts.join(' ')+' '+x(n)+','+y(0);
+  s+='<polygon points="'+area+'" fill="rgba(106,168,79,0.3)"/>';
+  s+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="#6aa84f" stroke-width="2"/>';
+  for(var d=1;d<=n;d++){
+    s+='<circle data-d="'+d+'" cx="'+x(d)+'" cy="'+y(dayPct(d))+'" r="'+(d===view.d?6:3.5)+'" fill="'+(d===view.d?'#fff':'#6aa84f')+'"/>';
+    s+='<circle data-d="'+d+'" cx="'+x(d)+'" cy="'+y(dayPct(d))+'" r="12" fill="transparent"/>';
+    if(d===1||d%5===0)s+='<text x="'+(x(d)-4)+'" y="'+(H-5)+'" fill="#888" font-size="10">'+d+'</text>';
+  }
+  svg.innerHTML=s;
+  svg.querySelectorAll('circle[data-d]').forEach(function(c){
+    c.onclick=function(){showTip(+c.getAttribute('data-d'))};
+  });
+  showTip(view.d,true);
+}
+function showTip(d,quiet){
+  var done=[],miss=[];
+  state.habits.forEach(function(h){(isOn(h.id,d)?done:miss).push(h.name)});
+  var t=d+' '+MONTHS[view.m].toLowerCase()+': '+dayPct(d)+'%. ';
+  t+='Сделано: '+(done.length?done.join(', '):'ничего')+'. ';
+  t+='Не сделано: '+(miss.length?miss.join(', '):'всё сделано!');
+  document.getElementById('tip').textContent=t;
+}
+
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+
+function render(){renderDays();renderHabits();renderTop();renderChart()}
+
+var draft=[];
+function openEditor(){
+  draft=JSON.parse(JSON.stringify(state.habits));
+  document.getElementById('editor').style.display='block';
+  drawEditor();
+  document.getElementById('editor').scrollIntoView();
+}
+function drawEditor(){
+  var box=document.getElementById('editList');box.innerHTML='';
+  draft.forEach(function(h,i){
+    var el=document.createElement('div');el.className='edit';
+    el.innerHTML='<input value="'+esc(h.name)+'" placeholder="Название"><input class="n" type="number" min="1" max="31" value="'+h.goal+'"><button class="del">✕</button>';
+    var ins=el.querySelectorAll('input');
+    ins[0].oninput=function(){h.name=ins[0].value};
+    ins[1].oninput=function(){h.goal=+ins[1].value||1};
+    el.querySelector('.del').onclick=function(){draft.splice(i,1);drawEditor()};
+    box.appendChild(el);
+  });
+}
+document.getElementById('editBtn').onclick=function(){
+  var e=document.getElementById('editor');
+  if(e.style.display==='block')e.style.display='none';else openEditor();
+};
+document.getElementById('addBtn').onclick=function(){
+  draft.push({id:state.next++,name:'',goal:31});drawEditor();
+};
+document.getElementById('saveBtn').onclick=function(){
+  state.habits=draft.filter(function(h){return h.name.trim()});
+  save();document.getElementById('editor').style.display='none';render();
+};
+
+initSelects();
+render();
+</script>
+</body>
+</html>
